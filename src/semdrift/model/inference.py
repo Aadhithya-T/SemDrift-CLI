@@ -156,10 +156,17 @@ class SemDriftModel:
         Raises:
             ModelInferenceError: If tensor creation or model execution fails.
         """
+        if batch_size is None:
+            eff_batch_size = self.config.batch_size
+        else:
+            eff_batch_size = batch_size
+
+        if isinstance(eff_batch_size, bool) or not isinstance(eff_batch_size, int) or eff_batch_size <= 0:
+            raise ValueError(f"batch_size must be a positive integer, got {eff_batch_size!r}")
+
         if not pairs:
             return []
 
-        eff_batch_size = batch_size or self.config.batch_size
         results: List[Optional[ModelPrediction]] = [None] * len(pairs)
 
         # Separate documented pairs from undocumented pairs to preserve exact ordering

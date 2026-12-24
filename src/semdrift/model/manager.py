@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import sys
+import tempfile
 from typing import Optional, Union
 
 from semdrift.model.exceptions import ModelLoadError
@@ -55,12 +56,25 @@ class ModelManager:
         """Return the expected local path of the cached default checkpoint."""
         return self.cache_dir / self.filename
 
+    @staticmethod
+    def _is_valid_checkpoint_file(path: Path) -> bool:
+        """Return True when path is an existing, non-empty regular file."""
+        try:
+            return path.is_file() and path.stat().st_size > 0
+        except OSError:
+            return False
+
     def is_cached(self) -> bool:
-        """Check whether the default model checkpoint exists in the local cache."""
-        return self.cached_checkpoint_path.is_file()
+        """Check whether a valid default model checkpoint exists in the local cache."""
+        return self._is_valid_checkpoint_file(self.cached_checkpoint_path)
 
     def download_default_checkpoint(self, progress: bool = True) -> Path:
         """Download the default SemDrift model checkpoint to local cache.
+
+        Downloads into a temporary location in the cache directory, validates the
+        downloaded file, and atomically replaces the destination checkpoint using
+        ``os.replace()``. Existing valid checkpoints are preserved if downloading
+        or validation fails.
 
         Args:
             progress: Whether to emit download status to stderr.
@@ -69,7 +83,7 @@ class ModelManager:
             Path to the downloaded checkpoint file.
 
         Raises:
-            ModelLoadError: If downloading fails due to network or repository errors.
+            ModelLoadError: If downloading fails due to network, repository, or validation errors.
         """
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         dest_path = self.cached_checkpoint_path
@@ -78,9 +92,25 @@ class ModelManager:
         if self.model_url:
             if progress:
                 sys.stderr.write(f"Downloading default SemDrift model from {self.model_url}...\n")
+            tmp_path: Optional[Path] = None
             try:
                 import urllib.request
-                urllib.request.urlretrieve(self.model_url, dest_path)
+
+                fd, tmp_name = tempfile.mkstemp(
+                    dir=self.cache_dir,
+                    prefix=f".{dest_path.name}.",
+                    suffix=".tmp",
+                )
+                os.close(fd)
+                tmp_path = Path(tmp_name)
+
+                urllib.request.urlretrieve(self.model_url, tmp_path)
+
+                if not self._is_valid_checkpoint_file(tmp_path):
+                    raise ValueError(f"Downloaded checkpoint file is empty or invalid: '{tmp_path}'")
+
+                os.replace(tmp_path, dest_path)
+                tmp_path = None
                 return dest_path
             except Exception as exc:
                 raise ModelLoadError(
@@ -88,6 +118,12 @@ class ModelManager:
                     checkpoint_path=str(dest_path),
                     cause=exc,
                 ) from exc
+            finally:
+                if tmp_path is not None:
+                    try:
+                        tmp_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
         # Default: download via huggingface_hub
         if progress:
@@ -98,12 +134,24 @@ class ModelManager:
         try:
             from huggingface_hub import hf_hub_download
 
-            downloaded = hf_hub_download(
-                repo_id=self.repo_id,
-                filename=self.filename,
-                local_dir=str(self.cache_dir),
-            )
-            return Path(downloaded)
+            with tempfile.TemporaryDirectory(
+                dir=self.cache_dir,
+                prefix=f".{dest_path.name}.",
+            ) as tmp_dir:
+                downloaded = hf_hub_download(
+                    repo_id=self.repo_id,
+                    filename=self.filename,
+                    local_dir=tmp_dir,
+                )
+                downloaded_path = Path(downloaded)
+
+                if not self._is_valid_checkpoint_file(downloaded_path):
+                    raise ValueError(
+                        f"Downloaded checkpoint file is empty or invalid: '{downloaded_path}'"
+                    )
+
+                os.replace(downloaded_path, dest_path)
+                return dest_path
         except Exception as exc:
             raise ModelLoadError(
                 message=(

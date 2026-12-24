@@ -140,6 +140,16 @@ def prepare_joint_tokens(
         List of integer token IDs.
     """
 
+    # Reserve four special tokens: [CLS] + [SEP] + [SEP] + [SEP]
+    special_tokens = 4
+    if doc_max_tokens < 0:
+        raise ValueError(f"doc_max_tokens must be non-negative, got {doc_max_tokens}")
+    if doc_max_tokens + special_tokens > max_length:
+        raise ValueError(
+            f"Invalid token budget: doc_max_tokens ({doc_max_tokens}) + "
+            f"{special_tokens} special tokens exceeds max_length ({max_length})."
+        )
+
     # Tokenize the complete strings first.
     #
     # We intentionally do NOT pass truncation=True or max_length here.
@@ -162,7 +172,7 @@ def prepare_joint_tokens(
     # [CLS] + [SEP] + [SEP] + [SEP]
     #
     # Remaining budget is allocated to code.
-    remaining_budget = max_length - len(doc_ids) - 4
+    remaining_budget = max_length - len(doc_ids) - special_tokens
 
     # Resolve mask token ID.
     mask_token_id = getattr(
@@ -179,7 +189,9 @@ def prepare_joint_tokens(
         )
 
     # Apply SemDrift's custom code truncation.
-    if len(code_ids) > remaining_budget:
+    if remaining_budget <= 0:
+        code_ids = []
+    elif len(code_ids) > remaining_budget:
 
         if truncation_strategy == "head_tail":
             # Reserve one token for the mask marker.

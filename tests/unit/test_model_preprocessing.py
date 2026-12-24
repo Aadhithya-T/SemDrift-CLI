@@ -166,6 +166,54 @@ class TestJointTokenPreparation:
         assert len(tokens) <= 30
         assert tokenizer.mask_token_id not in tokens
 
+    @pytest.mark.parametrize(
+        "doc_max_tokens,max_length",
+        [
+            (509, 512),  # 509 + 4 = 513 > 512
+            (512, 512),
+            (100, 50),
+            (5, 8),  # 5 + 4 = 9 > 8
+        ],
+    )
+    def test_invalid_token_budget_exceeding_max_length_raises(
+        self, tokenizer, doc_max_tokens, max_length
+    ):
+        with pytest.raises(ValueError, match="Invalid token budget"):
+            prepare_joint_tokens(
+                doc="some docstring",
+                code="x = 1",
+                tokenizer=tokenizer,
+                max_length=max_length,
+                doc_max_tokens=doc_max_tokens,
+            )
+
+    def test_negative_doc_max_tokens_raises(self, tokenizer):
+        with pytest.raises(ValueError, match="doc_max_tokens must be non-negative"):
+            prepare_joint_tokens(
+                doc="some docstring",
+                code="x = 1",
+                tokenizer=tokenizer,
+                max_length=32,
+                doc_max_tokens=-1,
+            )
+
+    @pytest.mark.parametrize("strategy", ["head_tail", "head", "tail"])
+    def test_boundary_token_budget_preserves_special_tokens(self, tokenizer, strategy):
+        # Exactly at boundary: doc_max_tokens(4) + special_tokens(4) == max_length(8)
+        tokens = prepare_joint_tokens(
+            doc="one two three four five six",
+            code="a = 1; b = 2; c = 3; d = 4",
+            tokenizer=tokenizer,
+            max_length=8,
+            doc_max_tokens=4,
+            truncation_strategy=strategy,
+        )
+        assert len(tokens) == 8
+        assert tokens[0] == tokenizer.cls_token_id
+        assert tokens[5] == tokenizer.sep_token_id
+        assert tokens[6] == tokenizer.sep_token_id
+        assert tokens[7] == tokenizer.sep_token_id
+
 
 class TestCollateBatch:
     """Verify collate_joint_batch padding and attention mask generation."""

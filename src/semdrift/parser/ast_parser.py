@@ -179,6 +179,77 @@ class PythonASTParser:
                     enclosing_class=None,  # Functions inside methods are nested functions, not methods
                     out=out,
                 )
+            elif isinstance(node, (ast.If, ast.For, ast.AsyncFor, ast.While)):
+                # Compound blocks do not introduce a new lexical scope in Python
+                self._walk_scope(
+                    body=node.body,
+                    source_lines=source_lines,
+                    file_path=file_path,
+                    scope=scope,
+                    enclosing_class=enclosing_class,
+                    out=out,
+                )
+                self._walk_scope(
+                    body=node.orelse,
+                    source_lines=source_lines,
+                    file_path=file_path,
+                    scope=scope,
+                    enclosing_class=enclosing_class,
+                    out=out,
+                )
+            elif isinstance(node, (ast.With, ast.AsyncWith)):
+                self._walk_scope(
+                    body=node.body,
+                    source_lines=source_lines,
+                    file_path=file_path,
+                    scope=scope,
+                    enclosing_class=enclosing_class,
+                    out=out,
+                )
+            elif isinstance(node, (ast.Try, getattr(ast, "TryStar", ()))):
+                self._walk_scope(
+                    body=node.body,
+                    source_lines=source_lines,
+                    file_path=file_path,
+                    scope=scope,
+                    enclosing_class=enclosing_class,
+                    out=out,
+                )
+                for handler in node.handlers:
+                    self._walk_scope(
+                        body=handler.body,
+                        source_lines=source_lines,
+                        file_path=file_path,
+                        scope=scope,
+                        enclosing_class=enclosing_class,
+                        out=out,
+                    )
+                self._walk_scope(
+                    body=node.orelse,
+                    source_lines=source_lines,
+                    file_path=file_path,
+                    scope=scope,
+                    enclosing_class=enclosing_class,
+                    out=out,
+                )
+                self._walk_scope(
+                    body=node.finalbody,
+                    source_lines=source_lines,
+                    file_path=file_path,
+                    scope=scope,
+                    enclosing_class=enclosing_class,
+                    out=out,
+                )
+            elif isinstance(node, getattr(ast, "Match", ())):
+                for case in node.cases:
+                    self._walk_scope(
+                        body=case.body,
+                        source_lines=source_lines,
+                        file_path=file_path,
+                        scope=scope,
+                        enclosing_class=enclosing_class,
+                        out=out,
+                    )
 
     def _extract_source_segment(
         self,

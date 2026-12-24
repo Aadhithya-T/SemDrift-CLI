@@ -247,3 +247,122 @@ class TestPythonASTParser:
         assert len(pairs) == 1
         assert pairs[0].file_path == "submodule.py"
 
+    # ------------------------------------------------------------------
+    # Compound Statements
+    # ------------------------------------------------------------------
+
+    def test_definitions_in_if_else_and_try_blocks(self, parser):
+        source = '''
+if True:
+    def in_if():
+        """Inside if."""
+        return 1
+elif False:
+    def in_elif():
+        """Inside elif."""
+        return 2
+else:
+    def in_else():
+        """Inside else."""
+        return 3
+
+try:
+    def in_try():
+        """Inside try."""
+        return 4
+except RuntimeError:
+    def in_except():
+        """Inside except."""
+        return 5
+else:
+    def in_try_else():
+        """Inside try else."""
+        return 6
+finally:
+    def in_finally():
+        """Inside finally."""
+        return 7
+'''
+        pairs = parser.parse_source(source, file_path="compound.py")
+        names = [p.qualified_name for p in pairs]
+        assert names == [
+            "in_if",
+            "in_elif",
+            "in_else",
+            "in_try",
+            "in_except",
+            "in_try_else",
+            "in_finally",
+        ]
+        assert all(p.is_method is False for p in pairs)
+        assert all(p.class_name is None for p in pairs)
+
+    def test_definitions_in_loops_and_with_blocks(self, parser):
+        source = '''
+for _ in [1]:
+    def in_for():
+        """Inside for."""
+        pass
+else:
+    def in_for_else():
+        pass
+
+while False:
+    def in_while():
+        pass
+else:
+    def in_while_else():
+        pass
+
+with open("dummy"):
+    def in_with():
+        pass
+
+async def wrapper():
+    async for _ in []:
+        def in_async_for():
+            pass
+    async with dummy():
+        def in_async_with():
+            pass
+'''
+        pairs = parser.parse_source(source, file_path="loops.py")
+        names = [p.qualified_name for p in pairs]
+        assert names == [
+            "in_for",
+            "in_for_else",
+            "in_while",
+            "in_while_else",
+            "in_with",
+            "wrapper",
+            "wrapper.in_async_for",
+            "wrapper.in_async_with",
+        ]
+        # No duplicate extraction
+        assert len(names) == len(set(names))
+
+    def test_compound_statements_preserve_class_and_function_scope(self, parser):
+        source = '''
+class Service:
+    if True:
+        def conditional_method(self):
+            """Conditional method."""
+            try:
+                def nested_helper():
+                    """Nested helper."""
+                    return 1
+            except Exception:
+                pass
+            return nested_helper()
+'''
+        pairs = parser.parse_source(source, file_path="scoped.py")
+        assert [p.qualified_name for p in pairs] == [
+            "Service.conditional_method",
+            "Service.conditional_method.nested_helper",
+        ]
+        method, helper = pairs
+        assert method.is_method is True
+        assert method.class_name == "Service"
+        assert helper.is_method is False
+        assert helper.class_name is None
+

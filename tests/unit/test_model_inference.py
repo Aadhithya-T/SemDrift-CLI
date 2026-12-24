@@ -278,3 +278,83 @@ class TestSemDriftModelInference:
         with pytest.raises(ModelInferenceError) as exc_info:
             model.predict(pairs)
         assert "Inference execution failed" in exc_info.value.message
+
+    def test_predict_batch_size_zero_raises_value_error(self, dummy_checkpoint, mock_tokenizer):
+        model = SemDriftModel.from_checkpoint(
+            checkpoint_path=dummy_checkpoint,
+            encoder=DummyBackbone(16),
+            tokenizer=mock_tokenizer,
+            config=ModelConfig(batch_size=4),
+            device="cpu",
+        )
+        pairs = [
+            CodeDocumentPair(
+                file_path="a.py",
+                qualified_name="func",
+                line_number=1,
+                code="def func(): return 1",
+                docstring="Doc.",
+            )
+        ]
+        with pytest.raises(ValueError, match="batch_size must be a positive integer"):
+            model.predict(pairs, batch_size=0)
+
+    @pytest.mark.parametrize("bad_batch_size", [-1, -4, -16])
+    def test_predict_negative_batch_size_raises_value_error(
+        self, dummy_checkpoint, mock_tokenizer, bad_batch_size
+    ):
+        model = SemDriftModel.from_checkpoint(
+            checkpoint_path=dummy_checkpoint,
+            encoder=DummyBackbone(16),
+            tokenizer=mock_tokenizer,
+            config=ModelConfig(batch_size=4),
+            device="cpu",
+        )
+        pairs = [
+            CodeDocumentPair(
+                file_path="a.py",
+                qualified_name="func",
+                line_number=1,
+                code="def func(): return 1",
+                docstring="Doc.",
+            )
+        ]
+        with pytest.raises(ValueError, match="batch_size must be a positive integer"):
+            model.predict(pairs, batch_size=bad_batch_size)
+
+    def test_predict_batch_size_none_uses_config_default(self, dummy_checkpoint, mock_tokenizer):
+        model = SemDriftModel.from_checkpoint(
+            checkpoint_path=dummy_checkpoint,
+            encoder=DummyBackbone(16),
+            tokenizer=mock_tokenizer,
+            config=ModelConfig(batch_size=2),
+            device="cpu",
+        )
+        pairs = [
+            CodeDocumentPair(
+                file_path="a.py",
+                qualified_name=f"func_{i}",
+                line_number=i + 1,
+                code=f"def func_{i}(): return {i}",
+                docstring=f"Doc {i}.",
+            )
+            for i in range(3)
+        ]
+        preds_default = model.predict(pairs, batch_size=None)
+        preds_explicit = model.predict(pairs, batch_size=2)
+        assert len(preds_default) == 3
+        assert [p.drift_probability for p in preds_default] == [
+            p.drift_probability for p in preds_explicit
+        ]
+
+    def test_predict_invalid_batch_size_even_when_pairs_empty(self, dummy_checkpoint, mock_tokenizer):
+        model = SemDriftModel.from_checkpoint(
+            checkpoint_path=dummy_checkpoint,
+            encoder=DummyBackbone(16),
+            tokenizer=mock_tokenizer,
+            device="cpu",
+        )
+        with pytest.raises(ValueError, match="batch_size must be a positive integer"):
+            model.predict([], batch_size=0)
+        with pytest.raises(ValueError, match="batch_size must be a positive integer"):
+            model.predict([], batch_size=-1)
