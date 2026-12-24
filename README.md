@@ -69,24 +69,29 @@ pip install --index-url https://test.pypi.org/simple/ \
 git clone https://github.com/Aadhithya-T/SemDrift-CLI.git
 cd SemDrift-CLI
 
-# Install package in editable development mode
+# Install package in editable development mode (configured via pyproject.toml)
 pip install -e ".[dev]"
 ```
 
+Packaging is defined solely in `pyproject.toml` (hatchling backend); there is no `setup.py` or `requirements.txt`.
+
 ## Model Checkpoint
 
-SemDrift requires a trained CodeBERT Joint-Encoder checkpoint (`.pt` file) for inference.
+SemDrift requires a trained CodeBERT Joint-Encoder checkpoint (`.pt` file) for inference. The `--checkpoint` option is **optional** because SemDrift resolves a default checkpoint automatically (including when scanning a directory with no Python files or no definitions).
 
 ### Automatic Download (Default)
 
-When `--checkpoint` is omitted, SemDrift automatically downloads the default model from Hugging Face on first run:
+When `--checkpoint` is omitted, `ModelManager` resolves the default checkpoint:
 
 ```bash
 # Just scan — the model is downloaded and cached automatically
 semdrift scan ./my-project
 ```
 
-The checkpoint is cached locally at `~/.cache/semdrift/models/` and reused on subsequent runs. The download status is reported on `stderr`.
+Discovery order when `--checkpoint` is omitted:
+1. Check `~/.cache/semdrift/models/joint_encoder_checkpoint.pt` (or `$SEM_DRIFT_CACHE_DIR/$SEM_DRIFT_MODEL_FILENAME`). Zero-byte or missing files are treated as uncached.
+2. If uncached, download into a temporary location in the cache directory (from `$SEM_DRIFT_MODEL_URL` if set, otherwise from Hugging Face via `huggingface_hub`), validate it is non-empty, and atomically replace the cache file with `os.replace()`. Existing valid cached checkpoints are preserved if a replacement download fails.
+3. Download status is reported on `stderr`.
 
 ### Custom Checkpoint
 
@@ -95,6 +100,10 @@ You can also supply your own trained checkpoint explicitly:
 ```bash
 semdrift scan ./my-project --checkpoint /path/to/joint_encoder_checkpoint.pt
 ```
+
+If an explicit `--checkpoint` path is invalid:
+- **Empty or whitespace-only string**: exits with code `2` (`error: --checkpoint path must not be empty` on `stderr`).
+- **Missing, unreadable, or corrupt file**: exits with code `1` (`ModelLoadError` on `stderr`).
 
 Checkpoints must contain the `state_dict` of the fine-tuned CodeBERT Joint Encoder architecture as trained in the [SemDrift research repository](https://github.com/Aadhithya-T/SemDrift).
 
